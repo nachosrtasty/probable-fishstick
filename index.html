@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  body { margin: 0; overflow: hidden; background: black; }
+  video, canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: auto;
+  }
+</style>
+</head>
+<body>
+
+<video id="video" playsinline autoplay muted></video>
+<canvas id="canvas"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+// Elements
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+// Required for MIT App Inventor Classic
+video.setAttribute("playsinline", "");
+video.setAttribute("autoplay", "");
+video.setAttribute("muted", "");
+
+// Default mode
+let currentMode = "NONE";
+
+// Poll WebViewString from App Inventor Classic
+function pollMode() {
+  if (window.AppInventor) {
+    const msg = window.AppInventor.getWebViewString();
+    if (msg && msg.startsWith("SYMPTOM:")) {
+      currentMode = msg.split(":")[1].trim().toUpperCase();
+    }
+  }
+}
+setInterval(pollMode, 100);
+
+// FaceMesh setup
+const faceMesh = new FaceMesh({
+  locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+});
+
+faceMesh.setOptions({
+  maxNumFaces: 1,
+  refineLandmarks: true,
+  minDetectionConfidence: 0.5,
+  minTrackingConfidence: 0.5
+});
+
+// Draw small red dot
+function dotLM(lm, w, h) {
+  ctx.fillStyle = "red";
+  ctx.beginPath();
+  ctx.arc(lm.x * w, lm.y * h, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function dotXY(x, y, w, h) {
+  ctx.fillStyle = "red";
+  ctx.beginPath();
+  ctx.arc(x * w, y * h, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+faceMesh.onResults((results) => {
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) return;
+
+  const lm = results.multiFaceLandmarks[0];
+  const w = canvas.width;
+  const h = canvas.height;
+
+  // Key landmarks
+  const L_BROW_INNER = lm[70];
+  const R_BROW_INNER = lm[300];
+  const L_TEMPLE = lm[127];
+  const R_TEMPLE = lm[356];
+  const L_NOSE_SIDE = lm[98];
+  const R_NOSE_SIDE = lm[327];
+  const L_UNDER_EYE = lm[159];
+  const R_UNDER_EYE = lm[386];
+  const L_ABOVE_BROW = lm[105];
+  const R_ABOVE_BROW = lm[334];
+  const L_INNER_EYE = lm[133];
+  const R_INNER_EYE = lm[362];
+  const L_JAW = lm[234];
+  const R_JAW = lm[454];
+  const L_FRONT_EAR = lm[132];
+  const R_FRONT_EAR = lm[361];
+  const CHIN_BOTTOM = lm[152];
+
+  // Derived points
+  const YINTANG = {
+    x: (L_BROW_INNER.x + R_BROW_INNER.x) / 2,
+    y: (L_BROW_INNER.y + R_BROW_INNER.y) / 2
+  };
+
+  const BASE_SKULL_L = { x: CHIN_BOTTOM.x - 0.05, y: CHIN_BOTTOM.y - 0.18 };
+  const BASE_SKULL_R = { x: CHIN_BOTTOM.x + 0.05, y: CHIN_BOTTOM.y - 0.18 };
+
+  const L_BROW_LINE = {
+    x: (L_BROW_INNER.x + L_ABOVE_BROW.x) / 2,
+    y: (L_BROW_INNER.y + L_ABOVE_BROW.y) / 2
+  };
+  const R_BROW_LINE = {
+    x: (R_BROW_INNER.x + R_ABOVE_BROW.x) / 2,
+    y: (R_BROW_INNER.y + R_ABOVE_BROW.y) / 2
+  };
+
+  const L_CHEEKBONE = { x: L_UNDER_EYE.x, y: L_UNDER_EYE.y + 0.02 };
+  const R_CHEEKBONE = { x: R_UNDER_EYE.x, y: R_UNDER_EYE.y + 0.02 };
+
+  // Draw based on mode
+  switch (currentMode) {
+    case "HEADACHE":
+      dotXY(YINTANG.x, YINTANG.y, w, h);
+      dotLM(L_TEMPLE, w, h);
+      dotLM(R_TEMPLE, w, h);
+      break;
+
+    case "SINUS":
+      dotLM(L_NOSE_SIDE, w, h);
+      dotLM(R_NOSE_SIDE, w, h);
+      dotLM(L_UNDER_EYE, w, h);
+      dotLM(R_UNDER_EYE, w, h);
+      dotXY(YINTANG.x, YINTANG.y, w, h);
+      break;
+
+    case "EYE_STRAIN":
+      dotLM(L_ABOVE_BROW, w, h);
+      dotLM(R_ABOVE_BROW, w, h);
+      dotLM(L_TEMPLE, w, h);
+      dotLM(R_TEMPLE, w, h);
+      dotLM(L_INNER_EYE, w, h);
+      dotLM(R_INNER_EYE, w, h);
+      break;
+
+    case "JAW_TENSION":
+      dotLM(L_JAW, w, h);
+      dotLM(R_JAW, w, h);
+      dotLM(L_FRONT_EAR, w, h);
+      dotLM(R_FRONT_EAR, w, h);
+      break;
+
+    case "NECK_TENSION":
+      dotXY(YINTANG.x, YINTANG.y, w, h);
+      dotLM(L_TEMPLE, w, h);
+      dotLM(R_TEMPLE, w, h);
+      dotXY(BASE_SKULL_L.x, BASE_SKULL_L.y, w, h);
+      dotXY(BASE_SKULL_R.x, BASE_SKULL_R.y, w, h);
+      break;
+
+    case "GENERAL_RELAXATION":
+      dotXY(YINTANG.x, YINTANG.y, w, h);
+      dotLM(L_TEMPLE, w, h);
+      dotLM(R_TEMPLE, w, h);
+      dotXY(L_BROW_LINE.x, L_BROW_LINE.y, w, h);
+      dotXY(R_BROW_LINE.x, R_BROW_LINE.y, w, h);
+      dotXY(L_CHEEKBONE.x, L_CHEEKBONE.y, w, h);
+      dotXY(R_CHEEKBONE.x, R_CHEEKBONE.y, w, h);
+      break;
+
+    case "NONE":
+    default:
+      break;
+  }
+});
+
+// Camera (Classic-compatible)
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await faceMesh.send({ image: video });
+  },
+  width: 640,
+  height: 480
+});
+
+// Start camera only after video is ready
+video.onloadedmetadata = () => {
+  camera.start();
+};
+</script>
+
+</body>
+</html>
